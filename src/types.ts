@@ -84,26 +84,34 @@ export interface SessionStats {
   equity_curve: EquityPoint[];
 }
 
-export type DrawingTool =
-  | "cursor"
-  | "trendline"
-  | "ray"
-  | "hline"
-  | "rect"
-  | "fib"
-  | "long_pos"
-  | "short_pos";
-
-export interface DrawingPoint {
-  time: number;
-  price: number;
+export interface ChartSettings {
+  bg: string;
+  gridVisible: boolean;
+  upColor: string;
+  downColor: string;
+  wickUpColor: string;
+  wickDownColor: string;
+  borderUpColor: string;
+  borderDownColor: string;
 }
 
-export interface DrawingItem {
+export const DEFAULT_CHART_SETTINGS: ChartSettings = {
+  bg: "#0b0e14",
+  gridVisible: true,
+  upColor: "#089981",
+  downColor: "#f23645",
+  wickUpColor: "#089981",
+  wickDownColor: "#f23645",
+  borderUpColor: "#089981",
+  borderDownColor: "#f23645",
+};
+
+export type IndicatorKind = "ema" | "sma" | "bb" | "vwap";
+
+export interface IndicatorConfig {
   id: string;
-  tool: Exclude<DrawingTool, "cursor">;
-  points: DrawingPoint[]; // For long_pos/short_pos: [entry, tp, sl]
+  kind: IndicatorKind;
+  length: number;
   color: string;
-  lineWidth?: number;
-  locked?: boolean;
+  visible: boolean;
 }
