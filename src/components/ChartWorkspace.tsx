@@ -488,4 +488,140 @@ export const ChartWorkspace: React.FC<Props> = ({ session, onSessionUpdate }) =>
           <button className="btn btn-icon" onClick={handleStepBack}><SkipBack size={15} /></button>
           <button className="btn btn-icon btn-gold" onClick={() => setPlaying((p) => !p)}>{playing ? <Pause size={15} /> : <Play size={15} />}</button>
           <button className="btn btn-icon" onClick={handleStepForward}><SkipForward size={15} /></button>
-          <button className="
+         <button className="btn btn-sm" onClick={() => setSpeedMs((s) => (s === 600 ? 300 : s === 300 ? 120 : 600))}>{speedMs === 600 ? "1x" : speedMs === 300 ? "2x" : "5x"}</button>
+          <button className="btn btn-icon" onClick={() => { setJumpDate(new Date(cursorTs * 1000).toISOString().slice(0, 10)); setShowJumpSheet(true); }}><Calendar size={15} /></button>
+        </div>
+        <button className="btn btn-sm" onClick={() => setRiskPct((r) => (r === 0.5 ? 1.0 : r === 1.0 ? 2.0 : 0.5))}>Risk {riskPct}%</button>
+      </div>
+
+      {showToolSheet && (
+        <div className="sheet-backdrop" onClick={() => setShowToolSheet(false)}>
+          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="row-between">
+              <strong>TradingView Drawing Tools</strong>
+              <div className="row">
+                <button className="btn btn-sm" onClick={() => { managerRef.current?.setTool(null); setShowToolSheet(false); }}>Cursor</button>
+                <button className="btn btn-sm" onClick={() => { managerRef.current?.clear(); setSelectedDrawing(null); setShowToolSheet(false); }}><Trash2 size={13} color="var(--bear)" /> Clear</button>
+              </div>
+            </div>
+            {TOOL_GROUPS.map((g) => (
+              <div key={g.title}>
+                <span className="label">{g.title}</span>
+                <div className="tool-grid">
+                  {g.tools.map((t) => (
+                    <button key={t.kind} className={`btn btn-sm ${activeTool === t.kind ? "btn-gold" : ""}`} onClick={() => { managerRef.current?.setTool(t.kind); setShowToolSheet(false); flash(`Armed: ${t.label}`); }}>
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {showDrawingSettings && selectedDrawing && (
+        <div className="sheet-backdrop" onClick={() => setShowDrawingSettings(false)}>
+          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="row-between">
+              <strong>Drawing Settings ({selectedDrawing.kind})</strong>
+              <button className="btn btn-sm" onClick={() => setShowDrawingSettings(false)}>Done</button>
+            </div>
+            <div>
+              <label className="label">Text / Box Label</label>
+              <input className="input" placeholder="e.g. Asian High, OB, Sweep..." value={selectedDrawing.text ?? ""} onChange={(e) => updateSelectedDrawing({ text: e.target.value })} />
+            </div>
+            <div>
+              <label className="label">Line / Box Color</label>
+              <div className="row" style={{ gap: 10 }}>
+                {PALETTE.map((c) => (
+                  <button key={c} onClick={() => updateSelectedDrawing({ style: { color: c, backgroundColor: c } })} style={{ width: 28, height: 28, borderRadius: 99, background: c, border: selectedDrawing.style?.color === c ? "2px solid #fff" : "none" }} />
+                ))}
+              </div>
+            </div>
+            <div className="row">
+              <div style={{ flex: 1 }}>
+                <label className="label">Width</label>
+                <div className="row">
+                  {[1, 2, 3, 4].map((w) => (
+                    <button key={w} className={`btn btn-sm ${selectedDrawing.style?.width === w ? "btn-gold" : ""}`} onClick={() => updateSelectedDrawing({ style: { width: w } })}>{w}px</button>
+                  ))}
+                </div>
+              </div>
+              <div style={{ flex: 1 }}>
+                <label className="label">Style</label>
+                <div className="row">
+                  {([["solid", "Solid"], ["dashed", "Dash"], ["dotted", "Dot"]] as const).map(([ls, lbl]) => (
+                    <button key={ls} className={`btn btn-sm ${selectedDrawing.style?.lineStyle === ls ? "btn-gold" : ""}`} onClick={() => updateSelectedDrawing({ style: { lineStyle: ls } })}>{lbl}</button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showIndicators && (
+        <div className="sheet-backdrop" onClick={() => setShowIndicators(false)}>
+          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="row-between">
+              <strong>Indicators</strong>
+              <button className="btn btn-sm" onClick={() => setShowIndicators(false)}>Done</button>
+            </div>
+            <div className="row" style={{ flexWrap: "wrap" }}>
+              <button className="btn btn-sm btn-gold" onClick={() => setIndicators((p) => [...p, { id: `ema_${Date.now()}`, kind: "ema", length: 20, color: "#f0b90b", visible: true }])}>+ EMA</button>
+              <button className="btn btn-sm btn-gold" onClick={() => setIndicators((p) => [...p, { id: `sma_${Date.now()}`, kind: "sma", length: 50, color: "#2962ff", visible: true }])}>+ SMA</button>
+              <button className="btn btn-sm btn-gold" onClick={() => setIndicators((p) => [...p, { id: `bb_${Date.now()}`, kind: "bb", length: 20, color: "#a855f7", visible: true }])}>+ Bollinger</button>
+              <button className="btn btn-sm btn-gold" onClick={() => setIndicators((p) => [...p, { id: `vwap_${Date.now()}`, kind: "vwap", length: 1, color: "#089981", visible: true }])}>+ VWAP</button>
+            </div>
+            {indicators.map((ind) => (
+              <div className="card" key={ind.id} style={{ padding: 10 }}>
+                <div className="row-between">
+                  <div className="row">
+                    <input type="checkbox" checked={ind.visible} onChange={(e) => setIndicators((p) => p.map((x) => (x.id === ind.id ? { ...x, visible: e.target.checked } : x)))} />
+                    <strong>{ind.kind.toUpperCase()}</strong>
+                    {ind.kind !== "vwap" && (
+                      <input className="input" type="number" style={{ width: 64, padding: "4px 6px" }} value={ind.length} onChange={(e) => setIndicators((p) => p.map((x) => (x.id === ind.id ? { ...x, length: Math.max(2, Number(e.target.value) || 20) } : x)))} />
+                    )}
+                    <input type="color" value={ind.color} onChange={(e) => setIndicators((p) => p.map((x) => (x.id === ind.id ? { ...x, color: e.target.value } : x)))} style={{ width: 26, height: 26, border: "none", background: "none" }} />
+                  </div>
+                  <button className="btn btn-icon" onClick={() => setIndicators((p) => p.filter((x) => x.id !== ind.id))}><Trash2 size={14} color="var(--bear)" /></button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {showChartSettings && (
+        <div className="sheet-backdrop" onClick={() => setShowChartSettings(false)}>
+          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="row-between">
+              <strong>Chart Settings</strong>
+              <button className="btn btn-sm" onClick={() => setShowChartSettings(false)}>Done</button>
+            </div>
+            <div className="row" style={{ flexWrap: "wrap" }}>
+              <button className="btn btn-sm" onClick={() => setChartSettings(DEFAULT_CHART_SETTINGS)}>TradingView Classic</button>
+              <button className="btn btn-sm" onClick={() => setChartSettings({ bg: "#090c10", gridVisible: false, upColor: "#ffffff", borderUpColor: "#ffffff", wickUpColor: "#ffffff", downColor: "#525866", borderDownColor: "#525866", wickDownColor: "#525866" })}>ICT Clean B&W</button>
+              <button className="btn btn-sm" onClick={() => setChartSettings({ bg: "#070a0f", gridVisible: true, upColor: "#00e5a0", borderUpColor: "#00e5a0", wickUpColor: "#00e5a0", downColor: "#ff3b6b", borderDownColor: "#ff3b6b", wickDownColor: "#ff3b6b" })}>OpenMarket Neon</button>
+            </div>
+            <div className="row-between"><span>Background</span><input type="color" value={chartSettings.bg} onChange={(e) => setChartSettings((s) => ({ ...s, bg: e.target.value }))} /></div>
+            <div className="row-between"><span>Bullish Candles</span><input type="color" value={chartSettings.upColor} onChange={(e) => setChartSettings((s) => ({ ...s, upColor: e.target.value, borderUpColor: e.target.value, wickUpColor: e.target.value }))} /></div>
+            <div className="row-between"><span>Bearish Candles</span><input type="color" value={chartSettings.downColor} onChange={(e) => setChartSettings((s) => ({ ...s, downColor: e.target.value, borderDownColor: e.target.value, wickDownColor: e.target.value }))} /></div>
+            <div className="row-between"><span>Grid Lines</span><input type="checkbox" checked={chartSettings.gridVisible} onChange={(e) => setChartSettings((s) => ({ ...s, gridVisible: e.target.checked }))} /></div>
+          </div>
+        </div>
+      )}
+
+      {showJumpSheet && (
+        <div className="sheet-backdrop" onClick={() => setShowJumpSheet(false)}>
+          <div className="sheet" onClick={(e) => e.stopPropagation()}>
+            <strong>Jump Replay To Date</strong>
+            <input className="input" type="date" value={jumpDate} onChange={(e) => setJumpDate(e.target.value)} />
+            <button className="btn btn-gold" onClick={handleJumpToDate}>Jump To Date</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
