@@ -91,7 +91,10 @@ fn stream_csv_into_db<R: Read>(
                 break;
             }
             let trimmed = line.trim();
-            if trimmed.is_empty() || trimmed.starts_with(""Exness","Symbol"") || trimmed.starts_with("Exness,Symbol") {
+            if trimmed.is_empty()
+                || trimmed.starts_with(r#""Exness","Symbol""#)
+                || trimmed.starts_with("Exness,Symbol")
+            {
                 continue;
             }
 
@@ -312,7 +315,7 @@ pub async fn import_exness_files(
         let file = open_file_any(&app, &path)?;
         let mut conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
 
-        // Detect ZIP magic header (PK) instead of relying only on extension (Android content:// URIs often omit .zip)
+        // Detect ZIP magic header (PK\x03\x04) instead of relying only on extension
         let mut is_zip = file_name.to_lowercase().ends_with(".zip");
         if !is_zip {
             use std::io::{Seek, SeekFrom};
@@ -326,10 +329,11 @@ pub async fn import_exness_files(
 
         if is_zip {
             let mut archive = ZipArchive::new(file).map_err(|e| format!("ZIP open error: {e}"))?;
-            for i in 0..archive.len() {
+            let archive_len = archive.len();
+            for i in 0..archive_len {
                 let entry = archive.by_index(i).map_err(|e| format!("ZIP entry error: {e}"))?;
                 let name = entry.name().to_string();
-                if name.to_lowercase().ends_with(".csv") || archive.len() == 1 {
+                if name.to_lowercase().ends_with(".csv") || archive_len == 1 {
                     let summary = stream_csv_into_db(entry, &app, &name, &mut conn)?;
                     summaries.push(summary);
                 }
