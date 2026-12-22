@@ -87,6 +87,7 @@ export interface SessionStats {
 export type DrawingTool =
   | "cursor"
   | "trendline"
+  | "ray"
   | "hline"
   | "rect"
   | "fib"
@@ -101,7 +102,8 @@ export interface DrawingPoint {
 export interface DrawingItem {
   id: string;
   tool: Exclude<DrawingTool, "cursor">;
-  points: DrawingPoint[];
+  points: DrawingPoint[]; // For long_pos/short_pos: [entry, tp, sl]
   color: string;
-  label?: string;
+  lineWidth?: number;
+  locked?: boolean;
 }

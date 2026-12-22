@@ -435,3 +435,19 @@ pub fn get_session_stats(
         equity_curve: curve,
     })
 }
+
+
+#[tauri::command]
+pub fn move_sl_to_breakeven(state: State<'_, AppState>, trade_id: i64) -> Result<f64, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    let entry: f64 = conn
+        .query_row(
+            "SELECT entry_price FROM trades WHERE id = ?1 AND status = 'open'",
+            params![trade_id],
+            |r| r.get(0),
+        )
+        .map_err(|e| format!("Open trade not found: {e}"))?;
+    conn.execute("UPDATE trades SET sl = ?1 WHERE id = ?2", params![entry, trade_id])
+        .map_err(|e| e.to_string())?;
+    Ok(entry)
+}

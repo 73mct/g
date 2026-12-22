@@ -447,3 +447,72 @@ pub fn load_drawings(state: State<'_, AppState>, session_id: i64) -> Result<Stri
     );
     Ok(res.unwrap_or_else(|_| "[]".to_string()))
 }
+
+
+/// Step backward in time by `step_minutes` (rewind replay cursor without touching closed history)
+#[tauri::command]
+pub fn step_replay_back(
+    state: State<'_, AppState>,
+    session_id: i64,
+    step_minutes: i64,
+) -> Result<i64, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    let (symbol, start_ts, cursor_ts): (String, i64, i64) = conn
+        .query_row(
+            "SELECT symbol, start_ts, cursor_ts FROM sessions WHERE id = ?1",
+            params![session_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .map_err(|e| format!("Session not found: {e}"))?;
+
+    let target = (cursor_ts - step_minutes.max(1) * 60).max(start_ts);
+    let snapped: i64 = conn
+        .query_row(
+            "SELECT ts FROM candles_1m WHERE symbol = ?1 AND ts <= ?2 ORDER BY ts DESC LIMIT 1",
+            params![symbol, target],
+            |r| r.get(0),
+        )
+        .unwrap_or(start_ts);
+
+    conn.execute(
+        "UPDATE sessions SET cursor_ts = ?1 WHERE id = ?2",
+        params![snapped, session_id],
+    )
+    .map_err(|e| e.to_string())?;
+
+    Ok(snapped)
+}
+
+/// Jump replay cursor to any date/time within the session bounds
+#[tauri::command]
+pub fn jump_to_timestamp(
+    state: State<'_, AppState>,
+    session_id: i64,
+    target_ts: i64,
+) -> Result<i64, String> {
+    let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+    let (symbol, start_ts, end_ts): (String, i64, i64) = conn
+        .query_row(
+            "SELECT symbol, start_ts, end_ts FROM sessions WHERE id = ?1",
+            params![session_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .map_err(|e| format!("Session not found: {e}"))?;
+
+    let clamped = target_ts.clamp(start_ts, end_ts);
+    let snapped: i64 = conn
+        .query_row(
+            "SELECT ts FROM candles_1m WHERE symbol = ?1 AND ts >= ?2 ORDER BY ts ASC LIMIT 1",
+            params![symbol, clamped],
+            |r| r.get(0),
+        )
+        .unwrap_or(clamped);
+
+    conn.execute(
+        "UPDATE sessions SET cursor_ts = ?1 WHERE id = ?2",
+        params![snapped, session_id],
+    )
+    .map_err(|e| e.to_string())?;
+
+    Ok(snapped)
+}

@@ -1,14 +1,19 @@
 :root {
-  --bg: #0b0e11;
-  --surface: #131722;
-  --surface-2: #1c212e;
-  --border: #252b3b;
-  --text: #eaecef;
-  --muted: #848e9c;
+  --bg: #090c10;
+  --surface: #11161f;
+  --surface-glass: rgba(17, 22, 31, 0.84);
+  --surface-2: #18202c;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --text: #f1f5f9;
+  --muted: #8492a6;
   --gold: #f0b90b;
-  --bull: #26a69a;
-  --bear: #ef5350;
-  --accent: #2962ff;
+  --gold-soft: rgba(240, 185, 11, 0.16);
+  --bull: #0ecb81;
+  --bull-soft: rgba(14, 203, 129, 0.16);
+  --bear: #f6465d;
+  --bear-soft: rgba(246, 70, 93, 0.16);
+  --accent: #3b82f6;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
 }
@@ -19,16 +24,15 @@
   user-select: none;
 }
 
-html,
-body,
-#root {
+html, body, #root {
   margin: 0;
   padding: 0;
   width: 100%;
   height: 100%;
   background: var(--bg);
   color: var(--text);
-  font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
   overflow: hidden;
   touch-action: manipulation;
 }
@@ -39,6 +43,7 @@ body,
   height: 100%;
   padding-top: var(--safe-top);
   padding-bottom: var(--safe-bottom);
+  background: radial-gradient(circle at top right, rgba(240, 185, 11, 0.05), transparent 40%), var(--bg);
 }
 
 .main-area {
@@ -54,13 +59,15 @@ body,
   flex-direction: column;
 }
 
-/* Bottom Navigation Bar (OpenMarket Minimalist Style) */
+/* Sleek Bottom Navigation */
 .bottom-nav {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  background: var(--surface);
+  background: var(--surface-glass);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
   border-top: 1px solid var(--border);
-  height: 56px;
+  height: 58px;
   flex-shrink: 0;
 }
 
@@ -72,17 +79,18 @@ body,
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: 4px;
   font-size: 10px;
   font-weight: 600;
-  cursor: pointer;
+  letter-spacing: 0.02em;
+  transition: color 0.15s ease;
 }
 
 .nav-btn.active {
   color: var(--gold);
 }
 
-/* Cards & Forms */
+/* Premium Cards & Forms */
 .page {
   padding: 16px;
   display: flex;
@@ -99,38 +107,29 @@ body,
 }
 
 .page-title {
-  font-size: 18px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
 }
 
 .card {
-  background: var(--surface);
+  background: linear-gradient(180deg, rgba(24, 32, 44, 0.72), rgba(17, 22, 31, 0.92));
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 14px;
   padding: 14px;
   display: flex;
   flex-direction: column;
   gap: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
 }
 
-.row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.row-between {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
+.row { display: flex; align-items: center; gap: 8px; }
+.row-between { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 
 .btn {
   background: var(--surface-2);
   color: var(--text);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: 10px;
   padding: 10px 14px;
   font-size: 13px;
@@ -139,92 +138,51 @@ body,
   align-items: center;
   justify-content: center;
   gap: 6px;
-  cursor: pointer;
+  transition: transform 0.08s ease, opacity 0.12s ease;
 }
+.btn:active { transform: scale(0.96); opacity: 0.85; }
+.btn-gold { background: linear-gradient(135deg, #f5c52b, #d99e00); color: #090c10; border: none; font-weight: 700; }
+.btn-bull { background: linear-gradient(135deg, #0ecb81, #0aa86a); color: #fff; border: none; font-weight: 700; }
+.btn-bear { background: linear-gradient(135deg, #f6465d, #d93248); color: #fff; border: none; font-weight: 700; }
+.btn-sm { padding: 6px 10px; font-size: 12px; border-radius: 8px; }
+.btn-icon { width: 34px; height: 34px; padding: 0; border-radius: 9px; }
 
-.btn:active {
-  opacity: 0.8;
-}
-
-.btn-gold {
-  background: var(--gold);
-  color: #0b0e11;
-  border-color: var(--gold);
-}
-
-.btn-bull {
-  background: var(--bull);
-  color: #fff;
-  border-color: var(--bull);
-}
-
-.btn-bear {
-  background: var(--bear);
-  color: #fff;
-  border-color: var(--bear);
-}
-
-.btn-sm {
-  padding: 6px 10px;
-  font-size: 12px;
-  border-radius: 8px;
-}
-
-.input,
-.select,
-.textarea {
+.input, .select, .textarea {
   width: 100%;
-  background: var(--bg);
+  background: rgba(9, 12, 16, 0.85);
   color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
   padding: 10px 12px;
   font-size: 13px;
   outline: none;
   user-select: text;
 }
-
-.input:focus,
-.select:focus,
-.textarea:focus {
-  border-color: var(--gold);
-}
+.input:focus, .select:focus, .textarea:focus { border-color: var(--gold); }
 
 .label {
-  font-size: 11px;
+  font-size: 10px;
   color: var(--muted);
-  font-weight: 600;
+  font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.06em;
   margin-bottom: 4px;
   display: block;
 }
 
 .pill {
   padding: 4px 8px;
-  border-radius: 6px;
+  border-radius: 7px;
   font-size: 11px;
   font-weight: 700;
   background: var(--surface-2);
   color: var(--muted);
 }
+.pill.bull { background: var(--bull-soft); color: var(--bull); }
+.pill.bear { background: var(--bear-soft); color: var(--bear); }
+.pill.gold { background: var(--gold-soft); color: var(--gold); }
 
-.pill.bull {
-  background: rgba(38, 166, 154, 0.16);
-  color: var(--bull);
-}
-
-.pill.bear {
-  background: rgba(239, 83, 80, 0.16);
-  color: var(--bear);
-}
-
-.pill.gold {
-  background: rgba(240, 185, 11, 0.16);
-  color: var(--gold);
-}
-
-/* Chart Workspace */
+/* OpenMarket / TradingView Mobile Chart Chrome */
 .chart-topbar {
   display: flex;
   align-items: center;
@@ -238,7 +196,7 @@ body,
 
 .tf-strip {
   display: flex;
-  gap: 4px;
+  gap: 3px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -250,12 +208,10 @@ body,
   font-size: 12px;
   font-weight: 700;
   padding: 5px 8px;
-  border-radius: 6px;
-  cursor: pointer;
+  border-radius: 7px;
 }
-
 .tf-pill.active {
-  background: rgba(240, 185, 11, 0.15);
+  background: var(--gold-soft);
   color: var(--gold);
 }
 
@@ -272,28 +228,88 @@ body,
   z-index: 5;
   pointer-events: none;
 }
-
 .drawing-overlay.interactive {
   pointer-events: auto;
   touch-action: none;
 }
 
+/* Floating TradingView-Style One-Tap Bid/Ask Execution Pill */
+.quick-trade-pill {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 12;
+  display: flex;
+  align-items: stretch;
+  background: var(--surface-glass);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+
+.qt-side {
+  border: none;
+  padding: 5px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 74px;
+  cursor: pointer;
+}
+.qt-side.sell { background: rgba(246, 70, 93, 0.18); color: var(--bear); }
+.qt-side.buy { background: rgba(14, 203, 129, 0.18); color: var(--bull); }
+.qt-side:active { opacity: 0.7; }
+.qt-label { font-size: 9px; font-weight: 800; letter-spacing: 0.05em; opacity: 0.85; }
+.qt-price { font-size: 12px; font-weight: 800; color: var(--text); }
+.qt-spread {
+  display: flex;
+  align-items: center;
+  padding: 0 6px;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted);
+  border-left: 1px solid var(--border);
+  border-right: 1px solid var(--border);
+}
+
+/* Floating TradingView-Style Selected Drawing Toolbar */
+.drawing-float-bar {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  background: var(--surface-glass);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+}
+
+/* Floating Glass Replay Dock */
 .replay-dock {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  padding: 8px 10px;
+  padding: 7px 10px;
   background: var(--surface);
   border-top: 1px solid var(--border);
   flex-shrink: 0;
 }
 
-/* Slide-up Bottom Sheet */
 .sheet-backdrop {
   position: fixed;
   inset: 0;
   background: rgba(0, 0, 0, 0.65);
+  backdrop-filter: blur(4px);
   z-index: 40;
   display: flex;
   align-items: flex-end;
@@ -304,8 +320,8 @@ body,
   max-height: 82vh;
   overflow-y: auto;
   background: var(--surface);
-  border-top: 1px solid var(--border);
-  border-radius: 18px 18px 0 0;
+  border-top: 1px solid var(--border-strong);
+  border-radius: 20px 20px 0 0;
   padding: 16px;
   padding-bottom: calc(16px + var(--safe-bottom));
   display: flex;
@@ -313,32 +329,13 @@ body,
   gap: 12px;
 }
 
-.kpi-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 10px;
-}
-
+.kpi-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
 .kpi-box {
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 10px 12px;
+  border-radius: 12px;
+  padding: 11px 12px;
 }
-
-.kpi-val {
-  font-size: 17px;
-  font-weight: 800;
-  margin-top: 4px;
-}
-
-.muted {
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.tool-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-}
+.kpi-val { font-size: 17px; font-weight: 800; margin-top: 4px; }
+.muted { color: var(--muted); font-size: 12px; }
+.tool-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }

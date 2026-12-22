@@ -1,6 +1,6 @@
 [package]
 name = "xau-replay"
-version = "1.0.0"
+version = "2.0.0"
 description = "High-performance mobile XAUUSD backtesting & journal app"
 authors = ["XAU Replay"]
 edition = "2021"

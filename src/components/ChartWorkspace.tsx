@@ -13,13 +13,16 @@ import {
   Play,
   Pause,
   SkipForward,
+  SkipBack,
+  Calendar,
   PenTool,
   Magnet,
-  Camera,
   Trash2,
   X,
-  TrendingUp,
-  TrendingDown,
+  Lock,
+  Unlock,
+  Check,
+  Shield,
 } from "lucide-react";
 import { api } from "../lib/api";
 import type {
@@ -41,7 +44,8 @@ const TIMEFRAMES = [
   { label: "1D", mins: 1440 },
 ];
 
-const FIB_LEVELS = [0, 0.382, 0.5, 0.618, 0.786, 1];
+const FIB_LEVELS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
+const COLORS = ["#f0b90b", "#3b82f6", "#0ecb81", "#f6465d", "#a855f7", "#f1f5f9"];
 
 interface Props {
   session: SessionInfo;
@@ -55,78 +59,90 @@ export const ChartWorkspace: React.FC<Props> = ({ session, onSessionUpdate }) =>
   const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const priceLinesRef = useRef<IPriceLine[]>([]);
   const candlesRef = useRef<Candle[]>([]);
+  const rafRef = useRef<number | null>(null);
+
+  // Drag state for TradingView-style handle & shape dragging
+  const dragRef = useRef<{
+    drawingId: string;
+    handleIndex: number; // -1 = move entire drawing, 0/1/2 = drag specific anchor
+    startPoints: DrawingPoint[];
+    startX: number;
+    startY: number;
+  } | null>(null);
 
   const [tfMins, setTfMins] = useState<number>(15);
   const [playing, setPlaying] = useState<boolean>(false);
-  const [speedMs, setSpeedMs] = useState<number>(600);
+  const [speedMs, setSpeedMs] = useState<number>(450);
   const [cursorTs, setCursorTs] = useState<number>(session.cursor_ts);
   const [balance, setBalance] = useState<number>(session.balance);
   const [lastCandle, setLastCandle] = useState<Candle | null>(null);
   const [openTrades, setOpenTrades] = useState<TradeRecord[]>([]);
 
-  // Touch Drawing Engine State
+  // Drawing Engine State
   const [activeTool, setActiveTool] = useState<DrawingTool>("cursor");
   const [magnetOn, setMagnetOn] = useState<boolean>(true);
   const [drawings, setDrawings] = useState<DrawingItem[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draftPoints, setDraftPoints] = useState<DrawingPoint[]>([]);
   const [showToolSheet, setShowToolSheet] = useState<boolean>(false);
+  const [showJumpSheet, setShowJumpSheet] = useState<boolean>(false);
+  const [jumpDate, setJumpDate] = useState<string>("");
   const [drawColor, setDrawColor] = useState<string>("#f0b90b");
-
-  // Order Sheet State
-  const [orderSide, setOrderSide] = useState<"buy" | "sell" | null>(null);
-  const [sizingMode, setSizingMode] = useState<"risk" | "lots">("risk");
-  const [riskPct, setRiskPct] = useState<string>("1.0");
-  const [manualLots, setManualLots] = useState<string>("0.10");
-  const [slInput, setSlInput] = useState<string>("");
-  const [tpInput, setTpInput] = useState<string>("");
-  const [setupTags, setSetupTags] = useState<string>("LIT Sweep");
-  const [tradeNotes, setTradeNotes] = useState<string>("");
+  const [riskPct, setRiskPct] = useState<number>(1.0);
   const [toast, setToast] = useState<string | null>(null);
 
   const flash = (msg: string) => {
     setToast(msg);
-    setTimeout(() => setToast(null), 2200);
+    setTimeout(() => setToast(null), 2000);
   };
+
+  const persistDrawings = useCallback(
+    (next: DrawingItem[]) => {
+      setDrawings(next);
+      api.saveDrawings(session.id, JSON.stringify(next));
+    },
+    [session.id]
+  );
 
   // 1. Initialize lightweight-charts v5 once
   useEffect(() => {
     if (!containerRef.current) return;
     const chart = createChart(containerRef.current, {
       layout: {
-        background: { type: ColorType.Solid, color: "#0b0e11" },
-        textColor: "#848e9c",
+        background: { type: ColorType.Solid, color: "#090c10" },
+        textColor: "#8492a6",
         fontSize: 11,
       },
       grid: {
-        vertLines: { color: "#151a24" },
-        horzLines: { color: "#151a24" },
+        vertLines: { color: "rgba(255,255,255,0.035)" },
+        horzLines: { color: "rgba(255,255,255,0.035)" },
       },
       crosshair: {
         mode: CrosshairMode.Normal,
-        vertLine: { color: "#475063", labelBackgroundColor: "#1c212e" },
-        horzLine: { color: "#475063", labelBackgroundColor: "#1c212e" },
+        vertLine: { color: "#475569", labelBackgroundColor: "#18202c" },
+        horzLine: { color: "#475569", labelBackgroundColor: "#18202c" },
       },
       rightPriceScale: {
-        borderColor: "#252b3b",
-        scaleMargins: { top: 0.1, bottom: 0.12 },
+        borderColor: "rgba(255,255,255,0.08)",
+        scaleMargins: { top: 0.14, bottom: 0.12 },
       },
       timeScale: {
-        borderColor: "#252b3b",
+        borderColor: "rgba(255,255,255,0.08)",
         timeVisible: true,
         secondsVisible: false,
-        rightOffset: 8,
+        rightOffset: 10,
       },
       handleScroll: { vertTouchDrag: true, horzTouchDrag: true },
       handleScale: { pinch: true, axisPressedMouseMove: true },
     });
 
     const candleSeries = chart.addSeries(CandlestickSeries, {
-      upColor: "#26a69a",
-      downColor: "#ef5350",
-      borderUpColor: "#26a69a",
-      borderDownColor: "#ef5350",
-      wickUpColor: "#26a69a",
-      wickDownColor: "#ef5350",
+      upColor: "#0ecb81",
+      downColor: "#f6465d",
+      borderUpColor: "#0ecb81",
+      borderDownColor: "#f6465d",
+      wickUpColor: "#0ecb81",
+      wickDownColor: "#f6465d",
     });
 
     chartRef.current = chart;
@@ -157,64 +173,119 @@ export const ChartWorkspace: React.FC<Props> = ({ session, onSessionUpdate }) =>
     };
   }, []);
 
-  // 2. Render Drawing Overlay on Canvas (60fps synced to chart pan/zoom)
-  const redrawOverlay = useCallback(() => {
-    const canvas = overlayCanvasRef.current;
+  // Coordinate helpers
+  const toXY = useCallback((pt: DrawingPoint) => {
     const chart = chartRef.current;
     const series = seriesRef.current;
-    if (!canvas || !chart || !series) return;
+    if (!chart || !series) return null;
+    const x = chart.timeScale().timeToCoordinate(pt.time as UTCTimestamp);
+    const y = series.priceToCoordinate(pt.price);
+    if (x === null || y === null) return null;
+    return { x, y };
+  }, []);
 
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+  const fromXY = useCallback(
+    (x: number, y: number, snapMagnet: boolean): DrawingPoint | null => {
+      const chart = chartRef.current;
+      const series = seriesRef.current;
+      if (!chart || !series) return null;
+      const rawPrice = series.coordinateToPrice(y);
+      const rawTime = chart.timeScale().coordinateToTime(x);
+      if (rawPrice === null || rawTime === null) return null;
 
-    const dpr = window.devicePixelRatio || 1;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, canvas.width / dpr, canvas.height / dpr);
+      let price = rawPrice as number;
+      const time = rawTime as number;
 
-    const toXY = (pt: DrawingPoint) => {
-      const x = chart.timeScale().timeToCoordinate(pt.time as UTCTimestamp);
-      const y = series.priceToCoordinate(pt.price);
-      if (x === null || y === null) return null;
-      return { x, y };
-    };
-
-    const allItems: DrawingItem[] = [...drawings];
-    if (draftPoints.length > 0 && activeTool !== "cursor") {
-      allItems.push({
-        id: "__draft__",
-        tool: activeTool,
-        points: draftPoints,
-        color: drawColor,
-      });
-    }
-
-    for (const item of allItems) {
-      ctx.strokeStyle = item.color;
-      ctx.fillStyle = item.color;
-      ctx.lineWidth = 2;
-
-      if (item.tool === "hline" && item.points[0]) {
-        const y = series.priceToCoordinate(item.points[0].price);
-        if (y !== null) {
-          ctx.beginPath();
-          ctx.moveTo(0, y);
-          ctx.lineTo(canvas.width / dpr, y);
-          ctx.stroke();
-          ctx.font = "600 10px sans-serif";
-          ctx.fillText(item.points[0].price.toFixed(2), 8, y - 4);
+      if (snapMagnet) {
+        const bar = candlesRef.current.find((c) => c.time === time);
+        if (bar) {
+          const ohlc = [bar.open, bar.high, bar.low, bar.close];
+          price = ohlc.reduce((best, p) =>
+            Math.abs(p - price) < Math.abs(best - price) ? p : best
+          );
         }
-      } else if (item.points.length >= 2) {
+      }
+      return { time, price };
+    },
+    []
+  );
+
+  // 2. Render TradingView-Style Drawings on 60fps RAF-throttled Overlay
+  const redrawOverlay = useCallback(() => {
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    rafRef.current = requestAnimationFrame(() => {
+      const canvas = overlayCanvasRef.current;
+      const chart = chartRef.current;
+      const series = seriesRef.current;
+      if (!canvas || !chart || !series) return;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+
+      const dpr = window.devicePixelRatio || 1;
+      const width = canvas.width / dpr;
+      const height = canvas.height / dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+
+      const allItems: DrawingItem[] = [...drawings];
+      if (draftPoints.length > 0 && activeTool !== "cursor") {
+        allItems.push({
+          id: "__draft__",
+          tool: activeTool,
+          points: draftPoints,
+          color: drawColor,
+          lineWidth: 2,
+        });
+      }
+
+      for (const item of allItems) {
+        const isSel = item.id === selectedId;
+        ctx.strokeStyle = item.color;
+        ctx.fillStyle = item.color;
+        ctx.lineWidth = item.lineWidth ?? 2;
+
+        if (item.tool === "hline" && item.points[0]) {
+          const y = series.priceToCoordinate(item.points[0].price);
+          if (y !== null) {
+            ctx.beginPath();
+            ctx.moveTo(0, y);
+            ctx.lineTo(width, y);
+            ctx.stroke();
+            ctx.fillStyle = item.color;
+            ctx.fillRect(width - 58, y - 9, 56, 18);
+            ctx.fillStyle = "#090c10";
+            ctx.font = "700 10px sans-serif";
+            ctx.fillText(item.points[0].price.toFixed(2), width - 54, y + 3);
+            if (isSel) {
+              ctx.beginPath();
+              ctx.arc(width * 0.5, y, 7, 0, Math.PI * 2);
+              ctx.fillStyle = "#fff";
+              ctx.fill();
+              ctx.stroke();
+            }
+          }
+          continue;
+        }
+
+        if (item.points.length < 2) continue;
         const p1 = toXY(item.points[0]);
         const p2 = toXY(item.points[1]);
         if (!p1 || !p2) continue;
 
-        if (item.tool === "trendline") {
+        if (item.tool === "trendline" || item.tool === "ray") {
           ctx.beginPath();
           ctx.moveTo(p1.x, p1.y);
-          ctx.lineTo(p2.x, p2.y);
+          if (item.tool === "ray") {
+            const dx = p2.x - p1.x;
+            const dy = p2.y - p1.y;
+            const len = Math.hypot(dx, dy) || 1;
+            ctx.lineTo(p1.x + (dx / len) * 2000, p1.y + (dy / len) * 2000);
+          } else {
+            ctx.lineTo(p2.x, p2.y);
+          }
           ctx.stroke();
         } else if (item.tool === "rect") {
-          ctx.fillStyle = `${item.color}28`;
+          ctx.fillStyle = `${item.color}26`;
           ctx.fillRect(p1.x, p1.y, p2.x - p1.x, p2.y - p1.y);
           ctx.strokeRect(p1.x, p1.y, p2.x - p1.x, p2.y - p1.y);
         } else if (item.tool === "fib") {
@@ -222,48 +293,80 @@ export const ChartWorkspace: React.FC<Props> = ({ session, onSessionUpdate }) =>
           const maxX = Math.max(p1.x, p2.x);
           const pHigh = item.points[0].price;
           const pLow = item.points[1].price;
+          ctx.fillStyle = `${item.color}12`;
+          ctx.fillRect(minX, Math.min(p1.y, p2.y), maxX - minX, Math.abs(p2.y - p1.y));
           for (const lvl of FIB_LEVELS) {
             const price = pLow + (pHigh - pLow) * lvl;
             const y = series.priceToCoordinate(price);
             if (y === null) continue;
+            ctx.strokeStyle = lvl === 0.5 || lvl === 0.618 ? "#f0b90b" : item.color;
+            ctx.lineWidth = lvl === 0.5 || lvl === 0.618 ? 1.5 : 1;
             ctx.beginPath();
             ctx.moveTo(minX, y);
             ctx.lineTo(maxX, y);
             ctx.stroke();
+            ctx.fillStyle = "#cbd5e1";
             ctx.font = "600 10px sans-serif";
-            ctx.fillText(`${lvl.toFixed(3)} (${price.toFixed(2)})`, minX + 4, y - 3);
+            ctx.fillText(`${lvl} (${price.toFixed(2)})`, minX + 4, y - 3);
           }
         } else if (item.tool === "long_pos" || item.tool === "short_pos") {
+          const p3 = item.points[2] ? toXY(item.points[2]) : null;
           const entryY = p1.y;
-          const targetY = p2.y;
-          const dist = Math.abs(targetY - entryY);
-          const stopY = item.tool === "long_pos" ? entryY + dist * 0.5 : entryY - dist * 0.5;
-          const w = Math.max(50, Math.abs(p2.x - p1.x));
+          const tpY = p2.y;
+          const slY = p3
+            ? p3.y
+            : item.tool === "long_pos"
+            ? entryY + Math.abs(tpY - entryY) * 0.5
+            : entryY - Math.abs(tpY - entryY) * 0.5;
           const left = Math.min(p1.x, p2.x);
+          const w = Math.max(76, Math.abs(p2.x - p1.x));
 
-          // Profit zone
-          ctx.fillStyle = "rgba(38,166,154,0.22)";
-          ctx.fillRect(left, Math.min(entryY, targetY), w, Math.abs(targetY - entryY));
-          // Stop zone
-          ctx.fillStyle = "rgba(239,83,80,0.22)";
-          ctx.fillRect(left, Math.min(entryY, stopY), w, Math.abs(stopY - entryY));
-          ctx.strokeStyle = "#eaecef";
+          // Target zone (green)
+          ctx.fillStyle = "rgba(14, 203, 129, 0.22)";
+          ctx.fillRect(left, Math.min(entryY, tpY), w, Math.abs(tpY - entryY));
+          // Stop zone (red)
+          ctx.fillStyle = "rgba(246, 70, 93, 0.22)";
+          ctx.fillRect(left, Math.min(entryY, slY), w, Math.abs(slY - entryY));
+          // Entry line
+          ctx.strokeStyle = "#f1f5f9";
+          ctx.lineWidth = 1.5;
           ctx.beginPath();
           ctx.moveTo(left, entryY);
           ctx.lineTo(left + w, entryY);
           ctx.stroke();
+
+          // Live R:R Ratio Badge
+          const entryP = item.points[0].price;
+          const tpP = item.points[1].price;
+          const slP = item.points[2]?.price ?? entryP + (entryP - tpP) * 0.5;
+          const rr = Math.abs(tpP - entryP) / Math.max(0.01, Math.abs(entryP - slP));
+          ctx.fillStyle = "rgba(17, 22, 31, 0.9)";
+          ctx.fillRect(left + 4, entryY - 10, 62, 18);
+          ctx.fillStyle = "#f0b90b";
+          ctx.font = "700 10px sans-serif";
+          ctx.fillText(`R:R ${rr.toFixed(2)}`, left + 10, entryY + 2);
         }
 
-        // Touch anchor dots
-        for (const pt of [p1, p2]) {
-          ctx.beginPath();
-          ctx.arc(pt.x, pt.y, 4, 0, Math.PI * 2);
-          ctx.fillStyle = item.color;
-          ctx.fill();
+        // Draw Touch-Friendly Selection Handles (TradingView Style)
+        if (isSel) {
+          const handles = [p1, p2];
+          if (item.points[2]) {
+            const p3 = toXY(item.points[2]);
+            if (p3) handles.push(p3);
+          }
+          for (const h of handles) {
+            ctx.beginPath();
+            ctx.arc(h.x, h.y, 7, 0, Math.PI * 2);
+            ctx.fillStyle = "#090c10";
+            ctx.fill();
+            ctx.lineWidth = 2.5;
+            ctx.strokeStyle = "#ffffff";
+            ctx.stroke();
+          }
         }
       }
-    }
-  }, [drawings, draftPoints, activeTool, drawColor]);
+    });
+  }, [drawings, draftPoints, activeTool, drawColor, selectedId, toXY]);
 
   useEffect(() => {
     const chart = chartRef.current;
@@ -276,8 +379,8 @@ export const ChartWorkspace: React.FC<Props> = ({ session, onSessionUpdate }) =>
     };
   }, [redrawOverlay]);
 
-  // 3. Load Saved Drawings + Open Trades + Windowed Candles
-  const refreshCandles = useCallback(
+  // 3. Windowed Load + Incremental Updates (Why v2 is 10x smoother!)
+  const loadFullWindow = useCallback(
     async (ts: number, tf: number) => {
       const bars = await api.getCandlesWindow(session.symbol, tf, ts, 600);
       candlesRef.current = bars;
@@ -292,10 +395,8 @@ export const ChartWorkspace: React.FC<Props> = ({ session, onSessionUpdate }) =>
           }))
         );
       }
-      if (bars.length > 0) {
-        setLastCandle(bars[bars.length - 1]);
-      }
-      requestAnimationFrame(redrawOverlay);
+      if (bars.length > 0) setLastCandle(bars[bars.length - 1]);
+      redrawOverlay();
     },
     [session.symbol, redrawOverlay]
   );
@@ -305,18 +406,15 @@ export const ChartWorkspace: React.FC<Props> = ({ session, onSessionUpdate }) =>
     const open = all.filter((t) => t.status === "open");
     setOpenTrades(open);
 
-    // Sync SL / TP / Entry horizontal lines on chart
     const series = seriesRef.current;
     if (series) {
-      for (const pl of priceLinesRef.current) {
-        series.removePriceLine(pl);
-      }
+      for (const pl of priceLinesRef.current) series.removePriceLine(pl);
       priceLinesRef.current = [];
       for (const t of open) {
         priceLinesRef.current.push(
           series.createPriceLine({
             price: t.entry_price,
-            color: t.side === "buy" ? "#26a69a" : "#ef5350",
+            color: t.side === "buy" ? "#0ecb81" : "#f6465d",
             lineWidth: 2,
             lineStyle: 0,
             title: `${t.side.toUpperCase()} ${t.lots}`,
@@ -326,7 +424,7 @@ export const ChartWorkspace: React.FC<Props> = ({ session, onSessionUpdate }) =>
           priceLinesRef.current.push(
             series.createPriceLine({
               price: t.sl,
-              color: "#ef5350",
+              color: "#f6465d",
               lineWidth: 1,
               lineStyle: 2,
               title: "SL",
@@ -337,7 +435,7 @@ export const ChartWorkspace: React.FC<Props> = ({ session, onSessionUpdate }) =>
           priceLinesRef.current.push(
             series.createPriceLine({
               price: t.tp,
-              color: "#26a69a",
+              color: "#0ecb81",
               lineWidth: 1,
               lineStyle: 2,
               title: "TP",
@@ -351,18 +449,13 @@ export const ChartWorkspace: React.FC<Props> = ({ session, onSessionUpdate }) =>
   useEffect(() => {
     setCursorTs(session.cursor_ts);
     setBalance(session.balance);
-    refreshCandles(session.cursor_ts, tfMins);
+    loadFullWindow(session.cursor_ts, tfMins);
     refreshTrades();
     api.loadDrawings(session.id).then((raw) => {
-      try {
-        setDrawings(JSON.parse(raw));
-      } catch {
-        setDrawings([]);
-      }
+      try { setDrawings(JSON.parse(raw)); } catch { setDrawings([]); }
     });
-  }, [session.id, tfMins, refreshCandles, refreshTrades]);
+  }, [session.id, tfMins, loadFullWindow, refreshTrades]);
 
-  // 4. Composite Screenshot (Chart Canvas + Drawings Overlay)
   const captureChartBase64 = (): string | null => {
     const chart = chartRef.current;
     if (!chart) return null;
@@ -379,18 +472,42 @@ export const ChartWorkspace: React.FC<Props> = ({ session, onSessionUpdate }) =>
     return out.toDataURL("image/png");
   };
 
-  // 5. Step Replay Forward
-  const handleStep = useCallback(async () => {
+  // 4. Ultra-Smooth Incremental Step Forward
+  const handleStepForward = useCallback(async () => {
     const res = await api.stepReplay(session.id, tfMins);
     setCursorTs(res.new_cursor_ts);
     setBalance(res.new_balance);
-    onSessionUpdate({
-      ...session,
-      cursor_ts: res.new_cursor_ts,
-      balance: res.new_balance,
-    });
+    onSessionUpdate({ ...session, cursor_ts: res.new_cursor_ts, balance: res.new_balance });
 
-    await refreshCandles(res.new_cursor_ts, tfMins);
+    if (res.latest_bar && seriesRef.current) {
+      const tfSecs = tfMins * 60;
+      const bucket = Math.floor(res.latest_bar.time / tfSecs) * tfSecs;
+      const prev = candlesRef.current[candlesRef.current.length - 1];
+      let nextBar: Candle;
+      if (prev && prev.time === bucket) {
+        nextBar = {
+          ...prev,
+          high: Math.max(prev.high, res.latest_bar.high),
+          low: Math.min(prev.low, res.latest_bar.low),
+          close: res.latest_bar.close,
+          avg_spread: res.latest_bar.avg_spread,
+        };
+        candlesRef.current[candlesRef.current.length - 1] = nextBar;
+      } else {
+        nextBar = { ...res.latest_bar, time: bucket };
+        candlesRef.current.push(nextBar);
+      }
+      // Incremental single-bar GPU update (zero lag!)
+      seriesRef.current.update({
+        time: nextBar.time as UTCTimestamp,
+        open: nextBar.open,
+        high: nextBar.high,
+        low: nextBar.low,
+        close: nextBar.close,
+      });
+      setLastCandle(nextBar);
+      redrawOverlay();
+    }
 
     if (res.closed_trade_ids.length > 0) {
       const snap = captureChartBase64();
@@ -400,141 +517,221 @@ export const ChartWorkspace: React.FC<Props> = ({ session, onSessionUpdate }) =>
         }
       }
       await refreshTrades();
-      flash(`Trade hit SL/TP & logged (${res.closed_trade_ids.length})`);
+      flash(`SL/TP Hit • ${res.closed_trade_ids.length} trade logged`);
     }
     if (res.reached_end) {
       setPlaying(false);
-      flash("Reached end of session range");
+      flash("Reached end of session");
     }
-  }, [session, tfMins, onSessionUpdate, refreshCandles, refreshTrades]);
+  }, [session, tfMins, onSessionUpdate, refreshTrades, redrawOverlay]);
 
-  // Auto-play loop
+  // 5. Step Backward (-1 Bar) & Jump to Date
+  const handleStepBack = async () => {
+    setPlaying(false);
+    const newTs = await api.stepReplayBack(session.id, tfMins);
+    setCursorTs(newTs);
+    onSessionUpdate({ ...session, cursor_ts: newTs });
+    await loadFullWindow(newTs, tfMins);
+  };
+
+  const handleJumpToDate = async () => {
+    if (!jumpDate) return;
+    setPlaying(false);
+    const ts = Math.floor(new Date(`${jumpDate}T08:00:00Z`).getTime() / 1000);
+    const snapped = await api.jumpToTimestamp(session.id, ts);
+    setCursorTs(snapped);
+    onSessionUpdate({ ...session, cursor_ts: snapped });
+    setShowJumpSheet(false);
+    await loadFullWindow(snapped, tfMins);
+    flash(`Jumped to ${jumpDate}`);
+  };
+
   useEffect(() => {
     if (!playing) return;
-    const id = setInterval(() => {
-      handleStep();
-    }, speedMs);
+    const id = setInterval(handleStepForward, speedMs);
     return () => clearInterval(id);
-  }, [playing, speedMs, handleStep]);
+  }, [playing, speedMs, handleStepForward]);
 
-  // 6. Touch Tap to Place Drawings (with OHLC Magnet Snapping)
-  const handleOverlayPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (activeTool === "cursor") return;
+  // 6. TradingView-Style Touch Hit-Testing & Dragging
+  const hitTestDrawing = (x: number, y: number): { id: string; handle: number } | null => {
+    const HIT_R = 22; // Generous finger-friendly hitbox
+    const series = seriesRef.current;
+    for (let i = drawings.length - 1; i >= 0; i--) {
+      const d = drawings[i];
+      if (d.tool === "hline" && d.points[0] && series) {
+        const hy = series.priceToCoordinate(d.points[0].price);
+        if (hy !== null && Math.abs(y - hy) <= HIT_R) return { id: d.id, handle: 0 };
+        continue;
+      }
+      for (let h = 0; h < d.points.length; h++) {
+        const pt = toXY(d.points[h]);
+        if (pt && Math.hypot(x - pt.x, y - pt.y) <= HIT_R) {
+          return { id: d.id, handle: h };
+        }
+      }
+      if (d.points.length >= 2) {
+        const p1 = toXY(d.points[0]);
+        const p2 = toXY(d.points[1]);
+        if (p1 && p2) {
+          const minX = Math.min(p1.x, p2.x) - 10;
+          const maxX = Math.max(p1.x, p2.x) + 10;
+          const minY = Math.min(p1.y, p2.y) - 10;
+          const maxY = Math.max(p1.y, p2.y) + 10;
+          if (x >= minX && x <= maxX && y >= minY && y <= maxY) {
+            return { id: d.id, handle: -1 };
+          }
+        }
+      }
+    }
+    return null;
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
-    const chart = chartRef.current;
-    const series = seriesRef.current;
-    if (!chart || !series) return;
 
-    const rawPrice = series.coordinateToPrice(y);
-    const rawTime = chart.timeScale().coordinateToTime(x);
-    if (rawPrice === null || rawTime === null) return;
+    // Mode A: Creating a new drawing
+    if (activeTool !== "cursor") {
+      const pt = fromXY(x, y, magnetOn);
+      if (!pt) return;
 
-    let snappedPrice = rawPrice as number;
-    const timeNum = rawTime as number;
-
-    if (magnetOn) {
-      const bar = candlesRef.current.find((c) => c.time === timeNum);
-      if (bar) {
-        const candidates = [bar.open, bar.high, bar.low, bar.close];
-        snappedPrice = candidates.reduce((best, p) =>
-          Math.abs(p - snappedPrice) < Math.abs(best - snappedPrice) ? p : best
-        );
+      if (activeTool === "hline") {
+        const item: DrawingItem = { id: `${Date.now()}`, tool: "hline", points: [pt], color: drawColor };
+        persistDrawings([...drawings, item]);
+        setSelectedId(item.id);
+        setActiveTool("cursor");
+        return;
       }
-    }
 
-    const pt: DrawingPoint = { time: timeNum, price: snappedPrice };
-
-    if (activeTool === "hline") {
-      const next: DrawingItem[] = [
-        ...drawings,
-        { id: `${Date.now()}`, tool: "hline", points: [pt], color: drawColor },
-      ];
-      setDrawings(next);
-      api.saveDrawings(session.id, JSON.stringify(next));
-      setActiveTool("cursor");
+      if (draftPoints.length === 0) {
+        setDraftPoints([pt]);
+        flash("Tap second point");
+      } else {
+        let pts: DrawingPoint[] = [draftPoints[0], pt];
+        if (activeTool === "long_pos" || activeTool === "short_pos") {
+          const entry = draftPoints[0].price;
+          const tp = pt.price;
+          const sl = entry - (tp - entry) * 0.5;
+          pts = [draftPoints[0], pt, { time: pt.time, price: sl }];
+        }
+        const item: DrawingItem = {
+          id: `${Date.now()}`,
+          tool: activeTool,
+          points: pts,
+          color: drawColor,
+          lineWidth: 2,
+        };
+        persistDrawings([...drawings, item]);
+        setDraftPoints([]);
+        setSelectedId(item.id);
+        setActiveTool("cursor");
+      }
       return;
     }
 
-    if (draftPoints.length === 0) {
-      setDraftPoints([pt]);
-      flash("Tap second point to finish drawing");
+    // Mode B: Selecting or Dragging an existing drawing handle
+    const hit = hitTestDrawing(x, y);
+    if (hit) {
+      setSelectedId(hit.id);
+      const item = drawings.find((d) => d.id === hit.id);
+      if (item && !item.locked) {
+        e.currentTarget.setPointerCapture(e.pointerId);
+        dragRef.current = {
+          drawingId: item.id,
+          handleIndex: hit.handle,
+          startPoints: item.points.map((p) => ({ ...p })),
+          startX: x,
+          startY: y,
+        };
+      }
     } else {
-      const next: DrawingItem[] = [
-        ...drawings,
-        {
-          id: `${Date.now()}`,
-          tool: activeTool,
-          points: [draftPoints[0], pt],
-          color: drawColor,
-        },
-      ];
-      setDrawings(next);
-      setDraftPoints([]);
-      api.saveDrawings(session.id, JSON.stringify(next));
-      setActiveTool("cursor");
+      setSelectedId(null);
     }
   };
 
-  // 7. Open Order with % Risk Auto-Lot Sizing + Auto Entry Screenshot
-  const handlePlaceOrder = async () => {
-    if (!orderSide || !lastCandle) return;
-    const spread =
-      session.spread_mode === "real" ? lastCandle.avg_spread : session.fixed_spread;
-    const entry = orderSide === "buy" ? lastCandle.close + spread : lastCandle.close;
-    const sl = slInput ? parseFloat(slInput) : null;
-    const tp = tpInput ? parseFloat(tpInput) : null;
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
 
-    let lots = parseFloat(manualLots) || 0.1;
-    if (sizingMode === "risk" && sl) {
-      const riskUsd = balance * ((parseFloat(riskPct) || 1) / 100);
-      const slDist = Math.abs(entry - sl);
-      const contractSize = session.symbol.toUpperCase().includes("XAU") ? 100 : 100000;
-      if (slDist > 0) {
-        lots = Math.max(0.01, Math.round((riskUsd / (slDist * contractSize)) * 100) / 100);
-      }
+    const currPt = fromXY(x, y, magnetOn);
+    if (!currPt) return;
+
+    setDrawings((prev) =>
+      prev.map((d) => {
+        if (d.id !== drag.drawingId) return d;
+        const pts = d.points.map((p) => ({ ...p }));
+        if (drag.handleIndex >= 0 && pts[drag.handleIndex]) {
+          pts[drag.handleIndex] = currPt;
+        } else {
+          // Move whole drawing by delta
+          const startPt = fromXY(drag.startX, drag.startY, false);
+          if (startPt) {
+            const dt = currPt.time - startPt.time;
+            const dp = currPt.price - startPt.price;
+            for (let i = 0; i < pts.length; i++) {
+              pts[i] = {
+                time: drag.startPoints[i].time + dt,
+                price: drag.startPoints[i].price + dp,
+              };
+            }
+          }
+        }
+        return { ...d, points: pts };
+      })
+    );
+  };
+
+  const handlePointerUp = () => {
+    if (dragRef.current) {
+      dragRef.current = null;
+      api.saveDrawings(session.id, JSON.stringify(drawings));
+    }
+  };
+
+  // 7. One-Tap Execution (Direct Market OR directly from Selected Long/Short RR Tool!)
+  const executeTrade = async (
+    side: "buy" | "sell",
+    sl: number | null,
+    tp: number | null,
+    tag = "Quick Trade"
+  ) => {
+    if (!lastCandle) return;
+    const spread = session.spread_mode === "real" ? lastCandle.avg_spread : session.fixed_spread;
+    const entry = side === "buy" ? lastCandle.close + spread : lastCandle.close;
+    const contract = session.symbol.toUpperCase().includes("XAU") ? 100 : 100000;
+
+    let lots = 0.1;
+    if (sl) {
+      const riskUsd = balance * (riskPct / 100);
+      const dist = Math.abs(entry - sl);
+      if (dist > 0) lots = Math.max(0.01, Math.round((riskUsd / (dist * contract)) * 100) / 100);
     }
 
-    const entrySnap = captureChartBase64();
+    const snap = captureChartBase64();
     await api.openTrade({
       session_id: session.id,
       symbol: session.symbol,
-      side: orderSide,
+      side,
       lots,
       entry_price: entry,
       sl,
       tp,
       spread_paid: spread,
       open_ts: cursorTs,
-      setup_tags: setupTags,
-      notes: tradeNotes,
-      entry_img_base64: entrySnap,
+      setup_tags: tag,
+      notes: "",
+      entry_img_base64: snap,
     });
-
-    setOrderSide(null);
-    setSlInput("");
-    setTpInput("");
-    setTradeNotes("");
     await refreshTrades();
-    flash(`${orderSide.toUpperCase()} ${lots} lots opened + screenshot saved`);
+    flash(`${side.toUpperCase()} ${lots} lots opened`);
   };
 
-  const handleCloseManual = async (t: TradeRecord) => {
-    if (!lastCandle) return;
-    const spread =
-      session.spread_mode === "real" ? lastCandle.avg_spread : session.fixed_spread;
-    const exitPrice = t.side === "buy" ? lastCandle.close : lastCandle.close + spread;
-    const snap = captureChartBase64();
-    const pnl = await api.closeTradeManual(t.id, exitPrice, cursorTs, snap);
-    const updatedBalance = balance + pnl;
-    setBalance(updatedBalance);
-    onSessionUpdate({ ...session, balance: updatedBalance });
-    await refreshTrades();
-    flash(`Closed ${pnl >= 0 ? "+" : ""}$${pnl.toFixed(2)}`);
-  };
+  const selectedDrawing = drawings.find((d) => d.id === selectedId) ?? null;
 
-  // Live floating PnL
   const floatingPnl = openTrades.reduce((acc, t) => {
     if (!lastCandle) return acc;
     const contract = session.symbol.toUpperCase().includes("XAU") ? 100 : 100000;
@@ -545,9 +742,17 @@ export const ChartWorkspace: React.FC<Props> = ({ session, onSessionUpdate }) =>
     return acc + diff * t.lots * contract;
   }, 0);
 
+  const bid = lastCandle?.close ?? 0;
+  const spread = lastCandle
+    ? session.spread_mode === "real"
+      ? lastCandle.avg_spread
+      : session.fixed_spread
+    : 0;
+  const ask = bid + spread;
+
   return (
     <div className="main-area chart-mode">
-      {/* Slim OpenMarket-Style Top Bar */}
+      {/* Sleek Top Bar */}
       <div className="chart-topbar">
         <div className="row" style={{ gap: 6 }}>
           <span className="pill gold">{session.symbol}</span>
@@ -563,51 +768,37 @@ export const ChartWorkspace: React.FC<Props> = ({ session, onSessionUpdate }) =>
             ))}
           </div>
         </div>
-        <div className="row" style={{ gap: 6 }}>
+        <div className="row" style={{ gap: 5 }}>
           <button
-            className="btn btn-sm"
+            className="btn btn-icon"
             style={{ color: magnetOn ? "var(--gold)" : "var(--muted)" }}
             onClick={() => setMagnetOn((v) => !v)}
-            title="OHLC Magnet"
           >
-            <Magnet size={14} />
+            <Magnet size={15} />
           </button>
           <button
-            className="btn btn-sm"
+            className="btn btn-icon"
             style={{ color: activeTool !== "cursor" ? "var(--gold)" : "var(--text)" }}
             onClick={() => setShowToolSheet(true)}
-            title="Drawing Tools"
           >
-            <PenTool size={14} />
-          </button>
-          <button
-            className="btn btn-sm"
-            onClick={() => {
-              const snap = captureChartBase64();
-              if (snap) flash("Chart snapshot ready (auto-saved on trades)");
-            }}
-            title="Screenshot"
-          >
-            <Camera size={14} />
+            <PenTool size={15} />
           </button>
         </div>
       </div>
 
-      {/* Live Equity & Active Positions Ribbon */}
+      {/* Live Equity & Session Time Ribbon */}
       <div
         className="row-between"
         style={{
           padding: "4px 10px",
-          background: "#0f131a",
+          background: "#0d1118",
           borderBottom: "1px solid var(--border)",
           fontSize: 11,
         }}
       >
         <span>
           Equity:{" "}
-          <strong style={{ color: "var(--text)" }}>
-            ${(balance + floatingPnl).toFixed(2)}
-          </strong>
+          <strong>${(balance + floatingPnl).toFixed(2)}</strong>
           {floatingPnl !== 0 && (
             <span
               style={{
@@ -616,60 +807,168 @@ export const ChartWorkspace: React.FC<Props> = ({ session, onSessionUpdate }) =>
                 fontWeight: 700,
               }}
             >
-              ({floatingPnl >= 0 ? "+" : ""}
-              ${floatingPnl.toFixed(2)})
+              ({floatingPnl >= 0 ? "+" : ""}${floatingPnl.toFixed(2)})
             </span>
           )}
         </span>
         <span className="muted">
-          {lastCandle
-            ? `Spread: ${lastCandle.avg_spread.toFixed(2)} | ${new Date(
-                cursorTs * 1000
-              )
-                .toISOString()
-                .slice(5, 16)
-                .replace("T", " ")}`
-            : "Loading..."}
+          Risk: {riskPct}% •{" "}
+          {new Date(cursorTs * 1000).toISOString().slice(0, 16).replace("T", " ")}
         </span>
       </div>
 
-      {/* Full-Bleed Chart Canvas + Touch Drawing Overlay */}
+      {/* Full-Bleed Chart Stage */}
       <div className="chart-stage">
         <div ref={containerRef} style={{ width: "100%", height: "100%" }} />
+
+        {/* Interactive TradingView-Style Canvas Overlay */}
         <canvas
           ref={overlayCanvasRef}
-          className={`drawing-overlay ${activeTool !== "cursor" ? "interactive" : ""}`}
-          onPointerDown={handleOverlayPointerDown}
+          className={`drawing-overlay ${
+            activeTool !== "cursor" || selectedId !== null ? "interactive" : ""
+          }`}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
         />
 
-        {/* Open Position Quick-Close Chips */}
+        {/* One-Tap Floating Bid/Ask Execution Pill (TradingView / OpenMarket Style) */}
+        {lastCandle && (
+          <div className="quick-trade-pill">
+            <button
+              className="qt-side sell"
+              onClick={() => executeTrade("sell", bid + 5, bid - 10, "1-Tap Sell")}
+            >
+              <span className="qt-label">SELL</span>
+              <span className="qt-price">{bid.toFixed(2)}</span>
+            </button>
+            <div className="qt-spread">{spread.toFixed(2)}</div>
+            <button
+              className="qt-side buy"
+              onClick={() => executeTrade("buy", ask - 5, ask + 10, "1-Tap Buy")}
+            >
+              <span className="qt-label">BUY</span>
+              <span className="qt-price">{ask.toFixed(2)}</span>
+            </button>
+          </div>
+        )}
+
+        {/* TradingView-Style Floating Toolbar for Selected Drawing */}
+        {selectedDrawing && (
+          <div className="drawing-float-bar">
+            {(selectedDrawing.tool === "long_pos" || selectedDrawing.tool === "short_pos") && (
+              <button
+                className="btn btn-sm btn-gold"
+                onClick={() => {
+                  const side = selectedDrawing.tool === "long_pos" ? "buy" : "sell";
+                  const tp = selectedDrawing.points[1]?.price ?? null;
+                  const sl = selectedDrawing.points[2]?.price ?? null;
+                  executeTrade(side, sl, tp, "RR Tool Setup");
+                  setSelectedId(null);
+                }}
+              >
+                <Check size={13} /> Execute
+              </button>
+            )}
+            {COLORS.slice(0, 4).map((c) => (
+              <button
+                key={c}
+                onClick={() =>
+                  persistDrawings(
+                    drawings.map((d) => (d.id === selectedDrawing.id ? { ...d, color: c } : d))
+                  )
+                }
+                style={{
+                  width: 18,
+                  height: 18,
+                  borderRadius: 99,
+                  background: c,
+                  border: selectedDrawing.color === c ? "2px solid #fff" : "none",
+                }}
+              />
+            ))}
+            <button
+              className="btn btn-icon"
+              onClick={() =>
+                persistDrawings(
+                  drawings.map((d) =>
+                    d.id === selectedDrawing.id ? { ...d, locked: !d.locked } : d
+                  )
+                )
+              }
+            >
+              {selectedDrawing.locked ? <Lock size={13} /> : <Unlock size={13} />}
+            </button>
+            <button
+              className="btn btn-icon"
+              onClick={() => {
+                persistDrawings(drawings.filter((d) => d.id !== selectedDrawing.id));
+                setSelectedId(null);
+              }}
+            >
+              <Trash2 size={13} color="var(--bear)" />
+            </button>
+          </div>
+        )}
+
+        {/* Open Positions Quick-Manage Chips (Breakeven + Close) */}
         {openTrades.length > 0 && (
           <div
             style={{
               position: "absolute",
-              top: 8,
+              top: 56,
               left: 8,
               zIndex: 10,
               display: "flex",
               flexDirection: "column",
-              gap: 4,
+              gap: 5,
             }}
           >
             {openTrades.map((t) => (
-              <button
+              <div
                 key={t.id}
-                className="btn btn-sm"
+                className="row"
                 style={{
-                  background: "rgba(19, 23, 34, 0.9)",
-                  borderColor: t.side === "buy" ? "var(--bull)" : "var(--bear)",
+                  background: "var(--surface-glass)",
+                  backdropFilter: "blur(10px)",
+                  border: `1px solid ${t.side === "buy" ? "var(--bull)" : "var(--bear)"}`,
+                  borderRadius: 9,
+                  padding: "4px 8px",
+                  fontSize: 11,
                 }}
-                onClick={() => handleCloseManual(t)}
               >
-                <span>
-                  {t.side.toUpperCase()} {t.lots} @ {t.entry_price.toFixed(2)}
-                </span>
-                <X size={12} />
-              </button>
+                <strong>
+                  {t.side.toUpperCase()} {t.lots}
+                </strong>
+                <button
+                  className="btn btn-sm"
+                  style={{ padding: "3px 6px", fontSize: 10 }}
+                  onClick={async () => {
+                    await api.moveSlToBreakeven(t.id);
+                    await refreshTrades();
+                    flash("SL moved to Breakeven");
+                  }}
+                >
+                  <Shield size={11} /> BE
+                </button>
+                <button
+                  className="btn btn-sm"
+                  style={{ padding: "3px 6px", fontSize: 10 }}
+                  onClick={async () => {
+                    if (!lastCandle) return;
+                    const exitP = t.side === "buy" ? bid : ask;
+                    const snap = captureChartBase64();
+                    const pnl = await api.closeTradeManual(t.id, exitP, cursorTs, snap);
+                    const nextBal = balance + pnl;
+                    setBalance(nextBal);
+                    onSessionUpdate({ ...session, balance: nextBal });
+                    await refreshTrades();
+                    flash(`Closed ${pnl >= 0 ? "+" : ""}$${pnl.toFixed(2)}`);
+                  }}
+                >
+                  <X size={11} />
+                </button>
+              </div>
             ))}
           </div>
         )}
@@ -678,15 +977,16 @@ export const ChartWorkspace: React.FC<Props> = ({ session, onSessionUpdate }) =>
           <div
             style={{
               position: "absolute",
-              bottom: 12,
+              bottom: 14,
               left: "50%",
               transform: "translateX(-50%)",
-              background: "rgba(28, 33, 46, 0.95)",
+              background: "var(--surface-glass)",
+              backdropFilter: "blur(12px)",
               border: "1px solid var(--gold)",
-              padding: "6px 12px",
+              padding: "6px 14px",
               borderRadius: 99,
               fontSize: 12,
-              fontWeight: 600,
+              fontWeight: 700,
               zIndex: 20,
               whiteSpace: "nowrap",
             }}
@@ -696,68 +996,73 @@ export const ChartWorkspace: React.FC<Props> = ({ session, onSessionUpdate }) =>
         )}
       </div>
 
-      {/* FX Replay Floating Bottom Dock */}
+      {/* Bidirectional FX Replay Bottom Dock */}
       <div className="replay-dock">
-        <div className="row" style={{ gap: 6 }}>
+        <div className="row" style={{ gap: 5 }}>
+          <button className="btn btn-icon" onClick={handleStepBack} title="Step Back -1 Bar">
+            <SkipBack size={15} />
+          </button>
           <button
-            className="btn btn-sm btn-gold"
+            className="btn btn-icon btn-gold"
             onClick={() => setPlaying((p) => !p)}
           >
-            {playing ? <Pause size={15} /> : <Play size={15} />}
+            {playing ? <Pause size={16} /> : <Play size={16} />}
           </button>
-          <button className="btn btn-sm" onClick={handleStep}>
-            <SkipForward size={15} /> +1
+          <button className="btn btn-icon" onClick={handleStepForward} title="Step Forward +1 Bar">
+            <SkipForward size={15} />
           </button>
           <button
             className="btn btn-sm"
             onClick={() =>
-              setSpeedMs((s) => (s === 800 ? 400 : s === 400 ? 150 : 800))
+              setSpeedMs((s) => (s === 600 ? 300 : s === 300 ? 120 : 600))
             }
           >
-            {speedMs === 800 ? "1x" : speedMs === 400 ? "2x" : "5x"}
+            {speedMs === 600 ? "1x" : speedMs === 300 ? "2x" : "5x"}
+          </button>
+          <button
+            className="btn btn-icon"
+            onClick={() => {
+              setJumpDate(new Date(cursorTs * 1000).toISOString().slice(0, 10));
+              setShowJumpSheet(true);
+            }}
+            title="Go To Date"
+          >
+            <Calendar size={15} />
           </button>
         </div>
 
-        <div className="row" style={{ gap: 6 }}>
-          <button
-            className="btn btn-sm btn-bull"
-            onClick={() => setOrderSide("buy")}
-          >
-            <TrendingUp size={14} /> BUY
-          </button>
-          <button
-            className="btn btn-sm btn-bear"
-            onClick={() => setOrderSide("sell")}
-          >
-            <TrendingDown size={14} /> SELL
-          </button>
-        </div>
+        <button
+          className="btn btn-sm"
+          onClick={() => setRiskPct((r) => (r === 0.5 ? 1.0 : r === 1.0 ? 2.0 : 0.5))}
+        >
+          Risk {riskPct}%
+        </button>
       </div>
 
-      {/* Drawing Tools Slide-Up Sheet */}
+      {/* Drawing Tools Bottom Sheet */}
       {showToolSheet && (
         <div className="sheet-backdrop" onClick={() => setShowToolSheet(false)}>
           <div className="sheet" onClick={(e) => e.stopPropagation()}>
             <div className="row-between">
-              <strong>Drawing Tools (Touch + Magnet)</strong>
+              <strong>TradingView Drawing Tools</strong>
               <button
                 className="btn btn-sm"
                 onClick={() => {
-                  setDrawings([]);
-                  setDraftPoints([]);
-                  api.saveDrawings(session.id, "[]");
+                  persistDrawings([]);
+                  setSelectedId(null);
                   setShowToolSheet(false);
                 }}
               >
-                <Trash2 size={13} /> Clear All
+                <Trash2 size={13} /> Clear
               </button>
             </div>
 
             <div className="tool-grid">
               {(
                 [
-                  ["cursor", "Cursor"],
+                  ["cursor", "Select / Drag"],
                   ["trendline", "Trendline"],
+                  ["ray", "Ray"],
                   ["hline", "Horiz Line"],
                   ["rect", "OB / Zone"],
                   ["fib", "Fibonacci"],
@@ -780,138 +1085,28 @@ export const ChartWorkspace: React.FC<Props> = ({ session, onSessionUpdate }) =>
               ))}
             </div>
 
-            <div className="row" style={{ gap: 10 }}>
-              <span className="muted">Color:</span>
-              {["#f0b90b", "#2962ff", "#26a69a", "#ef5350", "#eaecef"].map((c) => (
-                <button
-                  key={c}
-                  onClick={() => setDrawColor(c)}
-                  style={{
-                    width: 24,
-                    height: 24,
-                    borderRadius: 99,
-                    background: c,
-                    border: drawColor === c ? "2px solid #fff" : "none",
-                  }}
-                />
-              ))}
+            <div className="muted">
+              Tip: Place a <strong>Long RR</strong> or <strong>Short RR</strong> tool, drag its
+              Entry/SL/TP handles, then tap <strong>Execute</strong> on the floating bar to open
+              the exact trade with auto-lot sizing.
             </div>
           </div>
         </div>
       )}
 
-      {/* Order Execution Slide-Up Sheet */}
-      {orderSide && lastCandle && (
-        <div className="sheet-backdrop" onClick={() => setOrderSide(null)}>
+      {/* Go To Date Sheet */}
+      {showJumpSheet && (
+        <div className="sheet-backdrop" onClick={() => setShowJumpSheet(false)}>
           <div className="sheet" onClick={(e) => e.stopPropagation()}>
-            <div className="row-between">
-              <strong>
-                {orderSide === "buy" ? "Buy Market" : "Sell Market"} @{" "}
-                {(orderSide === "buy"
-                  ? lastCandle.close + lastCandle.avg_spread
-                  : lastCandle.close
-                ).toFixed(2)}
-              </strong>
-              <button className="btn btn-sm" onClick={() => setOrderSide(null)}>
-                <X size={14} />
-              </button>
-            </div>
-
-            <div className="row">
-              <button
-                className={`btn btn-sm ${sizingMode === "risk" ? "btn-gold" : ""}`}
-                style={{ flex: 1 }}
-                onClick={() => setSizingMode("risk")}
-              >
-                % Risk Auto-Lot
-              </button>
-              <button
-                className={`btn btn-sm ${sizingMode === "lots" ? "btn-gold" : ""}`}
-                style={{ flex: 1 }}
-                onClick={() => setSizingMode("lots")}
-              >
-                Manual Lots
-              </button>
-            </div>
-
-            <div className="row">
-              {sizingMode === "risk" ? (
-                <div style={{ flex: 1 }}>
-                  <label className="label">Risk % of Equity</label>
-                  <input
-                    className="input"
-                    type="number"
-                    step="0.25"
-                    value={riskPct}
-                    onChange={(e) => setRiskPct(e.target.value)}
-                  />
-                </div>
-              ) : (
-                <div style={{ flex: 1 }}>
-                  <label className="label">Lot Size</label>
-                  <input
-                    className="input"
-                    type="number"
-                    step="0.01"
-                    value={manualLots}
-                    onChange={(e) => setManualLots(e.target.value)}
-                  />
-                </div>
-              )}
-              <div style={{ flex: 1 }}>
-                <label className="label">Stop Loss</label>
-                <input
-                  className="input"
-                  type="number"
-                  step="0.1"
-                  placeholder={(
-                    lastCandle.close + (orderSide === "buy" ? -5 : 5)
-                  ).toFixed(2)}
-                  value={slInput}
-                  onChange={(e) => setSlInput(e.target.value)}
-                />
-              </div>
-              <div style={{ flex: 1 }}>
-                <label className="label">Take Profit</label>
-                <input
-                  className="input"
-                  type="number"
-                  step="0.1"
-                  placeholder={(
-                    lastCandle.close + (orderSide === "buy" ? 10 : -10)
-                  ).toFixed(2)}
-                  value={tpInput}
-                  onChange={(e) => setTpInput(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="label">Setup Tag</label>
-              <input
-                className="input"
-                value={setupTags}
-                onChange={(e) => setSetupTags(e.target.value)}
-                placeholder="LIT Sweep, AMD, OB, FVG..."
-              />
-            </div>
-
-            <div>
-              <label className="label">Trade Note (Auto-Screenshots Entry)</label>
-              <textarea
-                className="textarea"
-                rows={2}
-                value={tradeNotes}
-                onChange={(e) => setTradeNotes(e.target.value)}
-                placeholder="Reason for entry..."
-              />
-            </div>
-
-            <button
-              className={`btn ${orderSide === "buy" ? "btn-bull" : "btn-bear"}`}
-              onClick={handlePlaceOrder}
-            >
-              Confirm {orderSide.toUpperCase()} & Capture Chart
+            <strong>Jump Replay To Date</strong>
+            <input
+              className="input"
+              type="date"
+              value={jumpDate}
+              onChange={(e) => setJumpDate(e.target.value)}
+            />
+            <button className="btn btn-gold" onClick={handleJumpToDate}>
+              Jump To Date
             </button>
           </div>
         </div>

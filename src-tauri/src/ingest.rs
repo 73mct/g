@@ -35,8 +35,6 @@ struct MinuteBucket {
     max_spread: f64,
 }
 
-/// Fast timestamp parser for Exness tick CSVs:
-/// Supports formats like "2026-02-01 23:00:00.123Z", "2026-02-01 23:00:00.123", "2026-02-01T23:00:00Z"
 fn parse_exness_ts(raw: &str) -> Option<i64> {
     let s = raw.trim().trim_matches('"');
     if s.is_empty() {
@@ -98,7 +96,6 @@ fn stream_csv_into_db<R: Read>(
                 continue;
             }
 
-            // Expected Exness format: "Exness","XAUUSDm","2026-02-01 23:00:00.123Z",2801.12,2801.35
             let mut parts = trimmed.split(',');
             let p0 = parts.next().unwrap_or("").trim().trim_matches('"');
             let p1 = parts.next().unwrap_or("").trim().trim_matches('"');
@@ -109,7 +106,6 @@ fn stream_csv_into_db<R: Read>(
             let (sym, ts_str, bid_str, ask_str) = if p0.eq_ignore_ascii_case("Exness") {
                 (p1, p2, p3, p4)
             } else {
-                // Fallback 4-column format: Symbol,Timestamp,Bid,Ask
                 (p0, p1, p2, p3)
             };
 
@@ -140,61 +136,30 @@ fn stream_csv_into_db<R: Read>(
 
             match current.as_mut() {
                 Some(b) if b.ts == minute_ts => {
-                    if bid > b.high {
-                        b.high = bid;
-                    }
-                    if bid < b.low {
-                        b.low = bid;
-                    }
+                    if bid > b.high { b.high = bid; }
+                    if bid < b.low { b.low = bid; }
                     b.close = bid;
                     b.count += 1;
                     b.spread_sum += spread;
-                    if spread > b.max_spread {
-                        b.max_spread = spread;
-                    }
+                    if spread > b.max_spread { b.max_spread = spread; }
                 }
                 Some(b) => {
-                    let sym_name = if detected_symbol.is_empty() {
-                        "XAUUSDm"
-                    } else {
-                        &detected_symbol
-                    };
+                    let sym_name = if detected_symbol.is_empty() { "XAUUSDm" } else { &detected_symbol };
                     let avg_sp = b.spread_sum / (b.count as f64);
                     stmt.execute(params![
-                        sym_name,
-                        b.ts,
-                        b.open,
-                        b.high,
-                        b.low,
-                        b.close,
-                        b.count as i64,
-                        avg_sp,
-                        b.max_spread
-                    ])
-                    .map_err(|e| format!("Insert candle error: {e}"))?;
+                        sym_name, b.ts, b.open, b.high, b.low, b.close, b.count as i64, avg_sp, b.max_spread
+                    ]).map_err(|e| format!("Insert candle error: {e}"))?;
                     bars_created += 1;
 
                     *b = MinuteBucket {
-                        ts: minute_ts,
-                        open: bid,
-                        high: bid,
-                        low: bid,
-                        close: bid,
-                        count: 1,
-                        spread_sum: spread,
-                        max_spread: spread,
+                        ts: minute_ts, open: bid, high: bid, low: bid, close: bid,
+                        count: 1, spread_sum: spread, max_spread: spread,
                     };
                 }
                 None => {
                     current = Some(MinuteBucket {
-                        ts: minute_ts,
-                        open: bid,
-                        high: bid,
-                        low: bid,
-                        close: bid,
-                        count: 1,
-                        spread_sum: spread,
-                        max_spread: spread,
+                        ts: minute_ts, open: bid, high: bid, low: bid, close: bid,
+                        count: 1, spread_sum: spread, max_spread: spread,
                     });
                 }
             }
@@ -212,26 +177,12 @@ fn stream_csv_into_db<R: Read>(
             }
         }
 
-        // Flush final bucket
         if let Some(b) = current {
-            let sym_name = if detected_symbol.is_empty() {
-                "XAUUSDm"
-            } else {
-                &detected_symbol
-            };
+            let sym_name = if detected_symbol.is_empty() { "XAUUSDm" } else { &detected_symbol };
             let avg_sp = b.spread_sum / (b.count as f64);
             stmt.execute(params![
-                sym_name,
-                b.ts,
-                b.open,
-                b.high,
-                b.low,
-                b.close,
-                b.count as i64,
-                avg_sp,
-                b.max_spread
-            ])
-            .map_err(|e| format!("Insert final candle error: {e}"))?;
+                sym_name, b.ts, b.open, b.high, b.low, b.close, b.count as i64, avg_sp, b.max_spread
+            ]).map_err(|e| format!("Insert final candle error: {e}"))?;
             bars_created += 1;
         }
     }
@@ -240,7 +191,6 @@ fn stream_csv_into_db<R: Read>(
         detected_symbol = "XAUUSDm".to_string();
     }
 
-    // Recompute instrument coverage from DB so multi-month imports merge seamlessly
     let (db_min, db_max, db_count): (i64, i64, i64) = tx
         .query_row(
             "SELECT COALESCE(MIN(ts), 0), COALESCE(MAX(ts), 0), COUNT(*) FROM candles_1m WHERE symbol = ?1",
@@ -304,18 +254,11 @@ pub async fn import_exness_files(
     paths: Vec<String>,
 ) -> Result<Vec<ImportSummary>, String> {
     let mut summaries = Vec::new();
-
     for path in paths {
-        let file_name = path
-            .rsplit(['/', '\\'])
-            .next()
-            .unwrap_or("Exness_File")
-            .to_string();
-
+        let file_name = path.rsplit(['/', '\\']).next().unwrap_or("Exness_File").to_string();
         let file = open_file_any(&app, &path)?;
         let mut conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
 
-        // Detect ZIP magic header (PK\x03\x04) instead of relying only on extension
         let mut is_zip = file_name.to_lowercase().ends_with(".zip");
         if !is_zip {
             use std::io::{Seek, SeekFrom};
@@ -343,7 +286,6 @@ pub async fn import_exness_files(
             summaries.push(summary);
         }
     }
-
     Ok(summaries)
 }
 
@@ -373,22 +315,13 @@ pub fn list_instruments(state: State<'_, AppState>) -> Result<Vec<InstrumentInfo
             })
         })
         .map_err(|e| e.to_string())?;
-
-    let mut out = Vec::new();
-    for r in rows {
-        if let Ok(item) = r {
-            out.push(item);
-        }
-    }
-    Ok(out)
+    Ok(rows.filter_map(Result::ok).collect())
 }
 
 #[tauri::command]
 pub fn delete_instrument(state: State<'_, AppState>, symbol: String) -> Result<(), String> {
     let conn = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
-    conn.execute("DELETE FROM candles_1m WHERE symbol = ?1", params![symbol])
-        .map_err(|e| e.to_string())?;
-    conn.execute("DELETE FROM instruments WHERE symbol = ?1", params![symbol])
-        .map_err(|e| e.to_string())?;
+    conn.execute("DELETE FROM candles_1m WHERE symbol = ?1", params![symbol]).map_err(|e| e.to_string())?;
+    conn.execute("DELETE FROM instruments WHERE symbol = ?1", params![symbol]).map_err(|e| e.to_string())?;
     Ok(())
 }
