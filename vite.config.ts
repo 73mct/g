@@ -5,6 +5,9 @@ const host = process.env.TAURI_DEV_HOST;
 
 export default defineConfig({
   plugins: [react()],
+  define: {
+    __VERSION__: JSON.stringify("0.12.1"),
+  },
   clearScreen: false,
   server: {
     port: 1420,
